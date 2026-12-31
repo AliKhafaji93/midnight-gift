@@ -76,9 +76,16 @@ pre b{width:3.6ch;color:#827487}pre div{opacity:.72}pre .run{opacity:1;backgroun
 }
 @media(max-width:359px){.bar{gap:0}.action{padding:0 10px;font-size:15px}#chapters{gap:7px}}
 @media(prefers-reduced-motion:reduce){.run:after{animation:none}}
+#landscape{pointer-events:none;position:absolute;width:100%;height:100%;inset:0;z-index:-1;opacity:.83;mask-image:linear-gradient(90deg,#000 0%,#0008 19%,transparent 36% 64%,#0008 81%,#000 100%)}
+@media(min-width:900px) and (min-height:650px){
+ #code{width:min(54vh,580px);height:clamp(104px,14vh,155px)}
+ .bar{padding:7px 0 15px}header{padding-top:2.7vh}
+ h1{font-size:clamp(33px,4.5vh,53px)}#chapters button{font-size:16px}
+}
+@media(max-height:510px),(max-width:679px){#landscape{display:none}}
 </style></head><body>
 <main id="main" hidden>
-<header><div class="year">2027</div><h1>Happy New Year, <i id="name"></i></h1></header>
+<canvas id="landscape" aria-hidden="true"></canvas><header><div class="year">2027</div><h1>Happy New Year, <i id="name"></i></h1></header>
 <div class="art" id="art" tabindex="0"><canvas id="stage" aria-label="A golden flower book opens into a moonlit garden of bamboo and mountains. A girl in red silk watches the moon."></canvas></div>
 <nav id="chapters" aria-label="Chapters"><button id="story" aria-pressed="true">Garden</button><span aria-hidden="true">◆</span><button id="portrait" aria-pressed="false">Portrait</button></nav>
 <div class="bar"><button class="icon" id="enlarge" title="See the portrait" aria-label="Enlarge the portrait"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3 -3v6"/></svg></button><button class="action" id="read"><svg width="22" height="18" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="2"/><path d="m1 2 11 8L23 2M1 16l8-8m6 0 8 8"/></svg>Open your letter</button>
@@ -393,7 +400,20 @@ function lettering(name){
  let coverage=0;
  for(let i=3;i<a.length;i+=4)coverage+=a[i]/255;
  coverage/=80*46;
- return {tile,coverage}
+ // Integrate the actual glyphs into 2 x 2 texels per word. The
+ // alternating row is shifted by half a word to suppress vertical seams.
+ const dots=canvas(2,4),ctx=dots.getContext('2d'),mip=ctx.createImageData(2,4);
+ const mass=new Float32Array(8),area=new Float32Array(8);
+ for(let y=0;y<46;y++)for(let x=0;x<80;x++){
+  const k=x>=40?1:0,index=2*Math.floor(4*y/46)+k;
+  mass[index]+=a[4*(y*80+x)+3]/255;area[index]++
+ }
+ for(let i=0;i<8;i++){
+  const opacity=clamp(.82+.39*(mass[i]/area[i]-coverage));
+  mip.data.set([255,255,255,opacity*255],4*i)
+ }
+ ctx.putImageData(mip,0,0);
+ return {tile,dots}
 }
 function stampNames(c,w,h,size){
  const pattern=c.createPattern(glyphs.tile,'repeat');
@@ -409,15 +429,12 @@ function typeset(image){
  const pixels=g.createImageData(w,h),ink=pixels.data;
  const light=new Float32Array(w*h);
  for(let p=0,i=0;p<light.length;p++,i+=4)light[p]=rgb[i]*.27+rgb[i+1]*.64+rgb[i+2]*.09;
- const density=glyphs.coverage;
+
  for(let p=0,i=0;p<light.length;p++,i+=4){
   const L=light[p],dx=p%w;
   const edge=(p<w||p>=w*(h-1)||dx<1||dx>=w-1)?0:L-(light[p-1]+light[p+1]+light[p-w]+light[p+w])*.25;
   const shadow=clamp(1-L/106);
-  // Area of ink in one complete word per source pixel, with exposure
-  // compensation so the paper stays luminous at subpixel sizes.
-  const exposure=1.07/Math.max(.02,density);
-  const tone=(L*1.11+edge*.94+4)*density*exposure;
+  const tone=L*1.18+edge*.94+4;
   ink[i]=tone+(rgb[i]-L)*1.08+7+shadow*2;
   ink[i+1]=tone+(rgb[i+1]-L)*.98+shadow*4;
   ink[i+2]=tone+(rgb[i+2]-L)*.87+shadow*19-4;
@@ -425,7 +442,7 @@ function typeset(image){
  }
  g.putImageData(pixels,0,0);
  // A second, resolvable layer of the same words over the microtype.
- c.fillStyle='rgba(255,255,255,.78)';c.fillRect(0,0,w*2,h*2);
+ c.fillStyle=c.createPattern(glyphs.dots,'repeat');c.fillRect(0,0,w*2,h*2);
  stampNames(c,w*2,h*2,38);
  c.globalCompositeOperation='source-in';c.drawImage(sample,0,0,w*2,h*2);
  c.globalCompositeOperation='destination-over';c.fillStyle='#190f20';c.fillRect(0,0,w*2,h*2);
@@ -457,9 +474,9 @@ function blossom(c,x,y,s,a){
  ellipse(c,0,0,4,4,'#ffe6a6');c.restore()
 }
 function branch(c){
- path(c,'M-6 742 Q64 728 97 674 Q107 660 155 648 Q125 675 109 681 Q69 747 0 760Z','#642e32');
- path(c,'M0 743 Q60 729 102 670 L154 649 M76 705 Q78 651 56 614 M85 690 Q144 699 200 664 M136 688 L168 708 M70 647 L94 611 M140 656 L163 610','#dfa765',2.5);
- for(let [x,y,s] of [[63,640,.65],[56,614,.35],[102,676,1.04],[144,651,.69],[162,615,.32],[168,708,.57],[198,666,.43],[50,729,.79],[94,611,.4],[129,688,.4]])blossom(c,x,y,s,x)
+ path(c,'M11 754 Q65 722 97 674 Q107 660 155 648 Q125 675 109 681 Q67 745 11 754Z','#642e32');
+ path(c,'M16 751 Q60 729 102 670 L154 649 M76 705 Q78 651 56 614 M85 690 Q144 699 200 664 M136 688 L168 708 M70 647 L94 611 M140 656 L163 610','#dfa765',2.5);
+ for(let [x,y,s] of [[63,640,.65],[56,614,.35],[102,676,1.04],[144,651,.69],[162,615,.32],[168,708,.57],[198,666,.43],[50,729,.79],[19,750,.38],[79,717,.37],[94,611,.4],[129,688,.4]])blossom(c,x,y,s,x)
 }
 function gate(c,t,u){
  c.save();c.translate(360,420);c.scale(.92+.08*u,.92+.08*u);
@@ -474,7 +491,7 @@ function gate(c,t,u){
  }
  c.restore();c.restore()
 }
-function drawWords(c,t,u){
+function drawWords(c,u,name){
  if(u<=0)return;
  c.save();c.translate(360,420);
  c.beginPath();c.arc(0,0,293,0,tau);c.clip();
@@ -491,7 +508,7 @@ function drawWords(c,t,u){
  c.restore();
  if(u<1)for(let i=0;i<75;i++){
   let x=rand()*590-295,y=end+rand()*45-20;
-  c.fillStyle='#fbda98';c.font='10px Georgia';c.fillText(inkName,x,y,38)
+  c.fillStyle='#fbda98';c.font='10px Georgia';c.fillText(name,x,y,38)
  }
  c.restore()
 }
@@ -509,6 +526,7 @@ function dedication(c,t,u){
  path(c,'M0 49 C-31 29 -4 20 0 33 C4 20 31 29 0 49','#e66b62');
  c.restore()
 }
+const zoomMask=canvas(1080,1080);
 let modeView='Face',sx=.5,sy=.45,grab=null;
 function zoomView(mode){
  modeView=mode;
@@ -522,7 +540,7 @@ function zoomView(mode){
  else{
   const x=clamp((sx-.17)/.66)*.66,y=clamp((sy-.17)/.66)*.66,k=portrait.width;
   c.fillStyle='#130e19';c.fillRect(0,0,1080,1080);
-  const mask=canvas(1080,1080),m=mask.getContext('2d');
+  const mask=zoomMask,m=mask.getContext('2d');m.globalCompositeOperation='source-over';m.clearRect(0,0,1080,1080);
   m.fillStyle='rgba(255,255,255,.28)';m.fillRect(0,0,1080,1080);
   m.save();m.translate(-(x*1080/.34)%110,-(y*1080/.34)%63.25);stampNames(m,1210,1210,110);m.restore();
   m.globalCompositeOperation='source-in';m.drawImage(portrait,k*x,k*y,k*.34,k*.34,0,0,1080,1080);
@@ -546,9 +564,55 @@ $('original').onpointermove=e=>{
 };
 $('original').onlostpointercapture=()=>grab=null;
 
+function background(){
+ const el=$('landscape'),w=innerWidth,h=innerHeight;
+ if(w<680||h<512){el.width=el.height=1;return}
+ const d=Math.min(2,devicePixelRatio,2400/w);
+ el.width=w*d;el.height=h*d;const c=el.getContext('2d');c.scale(d,d);
+ const saved=seed;seed=314;
+ for(let side=0;side<2;side++){
+  c.save();if(side){c.translate(w,0);c.scale(-1,1)}
+  const edge=Math.min(.44*w,Math.max((w-350)/2,.34*w));
+  const glow=c.createRadialGradient(0,h*.52,0,0,h*.52,edge);
+  glow.addColorStop(0,'#bd7c5529');glow.addColorStop(.74,'#64465813');glow.addColorStop(1,'#7f576300');
+  c.fillStyle=glow;c.fillRect(0,0,edge,h);
+  for(let i=0;i<145;i++){
+   const x=rand()*edge,y=rand()*h;
+   c.globalAlpha=(1-x/edge)*rand()*.8;
+   ellipse(c,x,y,rand()*1.45,.85,'#ffdb93')
+  }
+  c.globalAlpha=1;
+  for(let j=0;j<4;j++){
+   const a=rand()*7;
+   const paint=gradient(c,0,h*.4,0,h*.86,'#45363e','#272337','#131726','#080912');
+   c.beginPath();c.moveTo(0,h);
+   let ridge=[];
+   for(let x=0;x<=edge;x++){
+    const f=x/edge,z=x/(.5*h);
+    let y=h*(.35+j*.108+f*.27+sin(z*8+a)*.066+cos(z*19+a)*.027+sin(z*38-a)*.011+cos(z*67+a)*.005+sin(z*129)*.004)+rand()*2;
+    ridge.push(y);c.lineTo(x,y)
+   }
+   c.lineTo(edge,h);c.closePath();c.fillStyle=paint;c.fill();
+   for(let x=0;x<ridge.length;x++){
+    const y=ridge[x];
+    c.fillStyle='#edb58330';c.fillRect(x,y,1,rand()*2);
+    for(let k=0;k<12;k++){
+     c.fillStyle=rand()>.49?'#ffce950b':'#0c0e251f';
+     c.fillRect(x,y+rand()**2*70,1,rand()*5)
+    }
+   }
+   if(j<3)haze(c,edge*.35,h*(.55+.11*j),h*.32,'#ad77642a')
+  }
+  lantern(c,edge*.32,h*.18,.89,.04);
+  lantern(c,edge*.14,h*.31,.54,-.052);
+  c.restore()
+ }
+ seed=saved
+}
 let layers,cover,target=0,tilt=0,speed=1,elapsed=0,prev=0,origin=0,px=0,py=0,unit=1,streaks=[],trail=[],lastTouch=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function fit(){
+ background();
  let r=art.getBoundingClientRect(),d=Math.max(1.6,Math.min(3,devicePixelRatio||1,1750/Math.max(r.width,r.height)));
  stage.width=Math.round(r.width*d);stage.height=Math.round(r.height*d);
  unit=Math.min(r.width/748,r.height/923);
@@ -590,7 +654,7 @@ const story=[
 ];
 const picture=[
  [0,.98,(c,t,u)=>gate(c,t,u)],
- [.87,2.28,(c,t,u)=>drawWords(c,t,u)],
+ [.87,2.28,(c,t,u)=>drawWords(c,u,inkName)],
  [2.12,2.91,(c,t,u)=>plum(c,t,u)],
  [2.84,3.68,(c,t,u)=>lights(c,t)],
  [3.66,4.55,(c,t,u)=>dedication(c,t,u)]
@@ -609,14 +673,16 @@ function typeLine(line,text,active){
  return row
 }
 function showCode(list,t){
- let i=list.findLastIndex(a=>a[0]<=t);if(i<0)return;
+ let i=list.length-1;while(i>=0&&list[i][0]>t)i--;if(i<0)return;
  let [start,end,fn,source]=list[i];
+ const display=j=>list[j][3].replace('inkName',()=>inkName.length>13?'inkName':JSON.stringify(inkName));
+ source=display(i);
  const len=Math.min(source.length,1+Math.floor((t-start)*source.length/(end-start)));
- const id=chapter+i+'-'+len;
+ const id=inkName+chapter+i+'-'+len;
  if(stamp===id)return;stamp=id;
  const rows=[];
  for(let j=Math.max(0,i-2);j<=i;j++){
-  rows.push(typeLine((list===story?1:6)+j,j===i?source.slice(0,len):list[j][3],j===i))
+  rows.push(typeLine((list===story?1:6)+j,j===i?source.slice(0,len):display(j),j===i))
  }
  $('source').replaceChildren(...rows);
  $('fn').textContent=list===story?'Moon garden':'Portrait';
@@ -637,6 +703,7 @@ function selectScene(next,auto=false){
  chapter=next;chosen=!auto;
  elapsed=next==='portrait'?(reduced?5:0):auto&&!reduced?0:9.4;
  prev=target=tilt=0;origin=-1;trail=[];streaks=[];stamp='';
+ $('stage').setAttribute('aria-label',next==='portrait'?'Portrait drawn from tiny repetitions of '+inkName:'An illustrated book opens into a moonlit garden.');
  $('art').classList.toggle('isFace',next==='portrait');
  $('art').setAttribute('aria-label',next==='portrait'?'Enlarge the portrait':'Moonlit garden');
  for(const id of ['story','portrait'])$(id).setAttribute('aria-pressed',String(next===id));
